@@ -1,0 +1,2 @@
+# Shell scripts run on Linux: keep their line endings LF even when edited on Windows.
+*.sh text eol=lf

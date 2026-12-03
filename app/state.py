@@ -57,7 +57,6 @@ class ModelState:
         inter = backend_client.fetch_interactions()
         if inter.empty:
             raise ValueError("The database has no purchases yet.")
-        inter["ts"] = pd.to_datetime(inter["ts"], utc=True).dt.tz_localize(None)
         daily = inter.groupby(inter["ts"].dt.normalize())["weight"].sum()
         as_of = complete_as_of(daily)
 
