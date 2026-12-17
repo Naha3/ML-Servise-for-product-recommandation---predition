@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import lightgbm as lgb
 import numpy as np
@@ -153,11 +153,11 @@ def _fit(train: pd.DataFrame, objective: str = "tweedie", alpha: float | None = 
     fit_rows, val_rows = tr[tr["date"] <= cut], tr[tr["date"] > cut]
     if len(fit_rows) < 30 or len(val_rows) < 10:  # tiny data: no early-stopping split
         fit_rows, val_rows = tr, tr
-    params = dict(
-        objective=objective, learning_rate=0.06, num_leaves=31, n_estimators=500,
-        min_child_samples=20, subsample=0.8, subsample_freq=1, colsample_bytree=0.8,
-        verbosity=-1, n_jobs=2,
-    )
+    params = {
+        "objective": objective, "learning_rate": 0.06, "num_leaves": 31, "n_estimators": 500,
+        "min_child_samples": 20, "subsample": 0.8, "subsample_freq": 1, "colsample_bytree": 0.8,
+        "verbosity": -1, "n_jobs": 2,
+    }
     if objective == "tweedie":
         params["tweedie_variance_power"] = 1.3
     if alpha is not None:
@@ -254,7 +254,7 @@ def train(sales: pd.DataFrame, horizon: int = H) -> ForecastModel:
             ],
         }
 
-    metrics["trained_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    metrics["trained_at"] = datetime.now(UTC).isoformat(timespec="seconds")
     metrics["as_of"] = as_of.date().isoformat()
     return ForecastModel(
         as_of=as_of,

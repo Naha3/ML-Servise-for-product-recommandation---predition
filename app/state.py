@@ -5,9 +5,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from datetime import datetime, timezone
-
-import pandas as pd
+from datetime import UTC, datetime
 
 from app import backend_client
 from app.data_utils import complete_as_of
@@ -69,7 +67,7 @@ class ModelState:
         self.recommender = model
         self.status["recommender"] = {
             "algorithm": "Hybrid: item-item CF + category affinity + recent popularity",
-            "trained_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "trained_at": datetime.now(UTC).isoformat(timespec="seconds"),
             "interactions": int(len(inter)),
             "users": len(model.users),
             "items": len(model.items),

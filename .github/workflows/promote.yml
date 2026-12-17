@@ -1,0 +1,108 @@
+name: Promote
+
+# Runs when a pull request is merged into dev (or on any push to dev). One run carries the
+# commit forward, testing at every step; the first red step stops it.
+#
+#   dev ──test──▶ qa ──test──▶ staging ──test──▶ production
+#
+# production is the end of the automatic chain. Going live is a person's decision: open a
+# pull request production -> main; merging it deploys (see ci.yml, job "deploy").
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:   # re-run by hand from the Actions tab (choose the dev branch)
+
+# One promotion at a time, so two merges cannot overtake each other.
+concurrency:
+  group: promote
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  test-dev:
+    name: dev
+    # Everything below needs this job, so a manual run from another branch does nothing.
+    if: github.ref == 'refs/heads/dev'
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ github.sha }}
+
+  to-qa:
+    name: dev → qa
+    needs: test-dev
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      sha: ${{ steps.promote.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          # PROMOTE_TOKEN (a personal access token) is needed when the commits change files
+          # in .github/workflows: GitHub refuses such a push from the built-in token.
+          token: ${{ secrets.PROMOTE_TOKEN || github.token }}
+      - id: promote
+        run: bash .github/scripts/promote.sh "$GITHUB_SHA" qa
+
+  test-qa:
+    name: qa
+    needs: to-qa
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.to-qa.outputs.sha }}
+
+  to-staging:
+    name: qa → staging
+    needs: [to-qa, test-qa]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      sha: ${{ steps.promote.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.PROMOTE_TOKEN || github.token }}
+      - id: promote
+        env:
+          TESTED_SHA: ${{ needs.to-qa.outputs.sha }}
+        run: bash .github/scripts/promote.sh "$TESTED_SHA" staging
+
+  test-staging:
+    name: staging
+    needs: to-staging
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.to-staging.outputs.sha }}
+
+  to-production:
+    name: staging → production
+    needs: [to-staging, test-staging]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      sha: ${{ steps.promote.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.PROMOTE_TOKEN || github.token }}
+      - id: promote
+        env:
+          TESTED_SHA: ${{ needs.to-staging.outputs.sha }}
+        run: bash .github/scripts/promote.sh "$TESTED_SHA" production
+
+  test-production:
+    name: production
+    needs: to-production
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.to-production.outputs.sha }}

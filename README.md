@@ -22,6 +22,40 @@ admin *Recommendations* page).
                            └──── GET /api/v1/internal/ml/{interactions,sales-daily}   (training data)
 ```
 
+## Branches & CI/CD
+
+Same pipeline as the backend and the frontend.
+
+```
+working branch ──(your PR)──▶ dev ──▶ qa ──▶ staging ──▶ production ──(your PR)──▶ main
+                                     └──────── automatic ───────┘              (LIVE on Azure)
+```
+
+| Branch       | How code gets there                                          |
+| ------------ | ------------------------------------------------------------ |
+| working      | You push; **nothing runs**                                   |
+| `dev`        | Your pull request; merge when `CI passed` is green           |
+| `qa`         | Automatic, after `dev` passes                                |
+| `staging`    | Automatic, after `qa` passes                                 |
+| `production` | Automatic, after `staging` passes                            |
+| `main`       | Your pull request `production` → `main`; merging it deploys  |
+
+- [ci.yml](.github/workflows/ci.yml): lint, tests, and a check that the deploy package starts on
+  its own. On `main` it then deploys to the Azure web app `shopiq-ml`.
+- [promote.yml](.github/workflows/promote.yml): runs when `dev` changes and carries that commit to
+  `qa`, `staging` and `production`, testing at every step (Actions → **Promote**).
+
+Do not open a pull request into `main` from `dev` or a working branch, or `qa` and `staging` are
+skipped.
+
+One-time setup on GitHub: Settings → Actions → General → "Read and write permissions", and these
+repository secrets:
+
+| Secret                         | What it is |
+| ------------------------------ | ---------- |
+| `PROMOTE_TOKEN`                | Fine-grained access token for this repo: **Contents** and **Workflows**, read and write |
+| `AZURE_WEBAPP_PUBLISH_PROFILE` | The publish profile downloaded from the web app's Overview page in Azure |
+
 ## Run
 
 ```powershell
