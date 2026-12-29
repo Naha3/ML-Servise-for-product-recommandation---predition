@@ -5,12 +5,10 @@ name: CI
 #   - on a pull request into dev or main (production -> main), and again for each new commit
 #     while it is open; a pull request never deploys;
 #   - merge into dev: promote.yml calls them for dev -> qa -> staging -> production;
-#   - merge production -> main: the push to main runs them again and then deploys to Azure.
+#   - merge production -> main: deploy.yml calls them, then builds and deploys the image.
 on:
   pull_request:
     branches: [dev, main]
-  push:
-    branches: [main]
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -29,7 +27,6 @@ permissions:
 
 env:
   PYTHON_VERSION: "3.12"
-  AZURE_WEBAPP_NAME: shopiq-ml
 
 jobs:
   lint:
@@ -67,36 +64,32 @@ jobs:
         env:
           PYTHONUNBUFFERED: "1"
 
-  # What gets deployed is only these files; prove the service still starts from them alone.
-  package:
-    name: Deploy package
+  # Pull requests only: prove the image still builds and starts. Nothing is published here;
+  # deploy.yml builds, publishes and deploys the real one after a merge into main.
+  image:
+    name: Docker image (build and start)
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
         with:
-          ref: ${{ inputs.ref }}
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-          cache: pip
-          cache-dependency-path: requirements.txt
-      - run: pip install -r requirements.txt
-      - name: Collect the files to deploy
-        run: |
-          mkdir release
-          cp -r app requirements.txt startup.sh release/
-      - name: Check the startup script and import the app from the package
-        working-directory: release
-        run: |
-          bash -n startup.sh
-          python -c "import app.main"
+          context: .
+          file: deployment/ml.Dockerfile
+          load: true
+          provenance: false
+          tags: shopiq-ml:pr
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - run: bash .github/scripts/smoke-test.sh shopiq-ml:pr
 
   # Single required check for branch protection: green only if everything above is green.
   ci-passed:
     name: CI passed
     if: always()
-    needs: [lint, test, package]
+    needs: [lint, test, image]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -104,36 +97,3 @@ jobs:
         run: |
           echo '${{ toJSON(needs) }}'
           test "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" = "false"
-
-  # Production deploy: only for main and only after every check above passed - after a merge
-  # into main, or a manual run on main. Signs in with the web app's publish profile (secret
-  # AZURE_WEBAPP_PUBLISH_PROFILE); no OIDC / federated identity is involved.
-  deploy:
-    name: Deploy to production (Azure App Service)
-    needs: [ci-passed]
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Check that the publish profile secret exists
-        env:
-          PROFILE: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
-        run: |
-          if [ -z "$PROFILE" ]; then
-            echo "::error::Repository secret AZURE_WEBAPP_PUBLISH_PROFILE is not set - nothing was deployed."
-            exit 1
-          fi
-
-      # Azure installs requirements.txt itself (app setting SCM_DO_BUILD_DURING_DEPLOYMENT=true).
-      - name: Collect the files to deploy
-        run: |
-          mkdir release
-          cp -r app requirements.txt startup.sh release/
-
-      - uses: azure/webapps-deploy@v3
-        with:
-          app-name: ${{ env.AZURE_WEBAPP_NAME }}
-          publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
-          package: release

@@ -40,8 +40,11 @@ working branch ──(your PR)──▶ dev ──▶ qa ──▶ staging ─�
 | `production` | Automatic, after `staging` passes                            |
 | `main`       | Your pull request `production` → `main`; merging it deploys  |
 
-- [ci.yml](.github/workflows/ci.yml): lint, tests, and a check that the deploy package starts on
-  its own. On `main` it then deploys to the Azure web app `shopiq-ml`.
+- [ci.yml](.github/workflows/ci.yml): lint, tests and, on pull requests, a check that the Docker
+  image builds and starts.
+- [deploy.yml](.github/workflows/deploy.yml): runs on `main`: the checks, then builds the image
+  ([deployment/ml.Dockerfile](deployment/ml.Dockerfile)), starts it once, publishes it as
+  `ghcr.io/naha3/shopiq-ml:<commit>` and deploys that image to the Azure web app `shopiq-ml`.
 - [promote.yml](.github/workflows/promote.yml): runs when `dev` changes and carries that commit to
   `qa`, `staging` and `production`, testing at every step (Actions → **Promote**).
 
@@ -55,6 +58,19 @@ repository secrets:
 | ------------------------------ | ---------- |
 | `PROMOTE_TOKEN`                | Fine-grained access token for this repo: **Contents** and **Workflows**, read and write |
 | `AZURE_WEBAPP_PUBLISH_PROFILE` | The publish profile downloaded from the web app's Overview page in Azure |
+
+Move the Azure web app to containers once, in this order (until then `deploy.yml` publishes the
+image but does not touch the live service):
+
+1. Merge to `main` once, so the image exists. Then on GitHub → Packages → `shopiq-ml` → Package
+   settings, make it public, or give Azure a token with `read:packages`.
+2. Point the web app at the image and its port:
+   ```
+   az webapp config container set -n shopiq-ml -g <group> --container-image-name ghcr.io/naha3/shopiq-ml:latest --docker-registry-server-url https://ghcr.io
+   az webapp config appsettings set -n shopiq-ml -g <group> --settings WEBSITES_PORT=8000
+   ```
+3. When `/health` answers, set the repository **variable** `AZURE_CONTAINER_READY` to `true` and run
+   Actions → **Deploy** on `main`.
 
 ## Run
 
@@ -102,7 +118,7 @@ ml-service/
 ├─ experiments/
 │  └─ demand-prediction/   the earlier forecasting prototype and its synthetic CSVs
 ├─ docs/                ML design, evaluation results, diagrams (the .png files are still empty)
-├─ deployment/          ml.Dockerfile and ml.env.example (placeholders, not written yet)
+├─ deployment/          ml.Dockerfile (production image) and ml.env.example (placeholder)
 └─ .github/             ml-ci.yml and the ML experiment issue template (placeholders)
 ```
 

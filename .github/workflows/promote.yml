@@ -6,7 +6,7 @@ name: Promote
 #   dev ──test──▶ qa ──test──▶ staging ──test──▶ production
 #
 # production is the end of the automatic chain. Going live is a person's decision: open a
-# pull request production -> main; merging it deploys (see ci.yml, job "deploy").
+# pull request production -> main; merging it deploys (see deploy.yml).
 on:
   push:
     branches: [dev]

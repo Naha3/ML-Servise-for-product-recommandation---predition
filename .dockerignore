@@ -1,0 +1,8 @@
+# Only what deployment/ml.Dockerfile copies goes to the build; .env and the datasets never do.
+*
+!requirements.txt
+!startup.sh
+!app
+**/__pycache__
+**/*.pyc
+**/.env*
